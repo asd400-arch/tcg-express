@@ -9,7 +9,7 @@ import useMobile from '../../../components/useMobile';
 import { JOB_CATEGORIES } from '../../../../lib/constants';
 import {
   SIZE_TIERS, WEIGHT_RANGES, URGENCY_MULTIPLIERS, ADDON_OPTIONS,
-  BASIC_EQUIPMENT, SPECIAL_EQUIPMENT, VEHICLE_MODES, autoSelectVehicle, getVehicleModeIndex,
+  BASIC_EQUIPMENT, SPECIAL_EQUIPMENT, VEHICLE_MODES, CUSTOMER_VEHICLE_MODES, autoSelectCustomerVehicle, getVehicleModeIndex,
   calculateFare, getSizeTierFromWeight, getSizeTierFromVolume, getHigherSizeTier, getAutoManpower,
   EV_EMISSION_FACTORS, EV_DISCOUNT_RATE, calculateCO2Saved, calculateGreenPoints, calculateEvDiscount,
   SAVE_MODE_WINDOWS, SAVE_MODE_GREEN_POINTS, DIMENSION_PRESETS,
@@ -292,7 +292,7 @@ export default function NewJob() {
 
   // Auto vehicle mode from weight + dimensions
   const autoVehicleMode = useMemo(
-    () => autoSelectVehicle(midWeight, form.dim_l, form.dim_w, form.dim_h),
+    () => autoSelectCustomerVehicle(midWeight, form.dim_l, form.dim_w, form.dim_h),
     [midWeight, form.dim_l, form.dim_w, form.dim_h]
   );
   const effectiveVehicleMode = form.vehicle_required !== 'any' ? form.vehicle_required : autoVehicleMode;
@@ -996,7 +996,7 @@ export default function NewJob() {
                 <p style={{ fontSize: '12px', color: '#64748b', marginBottom: '10px' }}>You can upgrade to a larger vehicle but not downgrade below the auto-selected size.</p>
               )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {VEHICLE_MODES.filter(v => v.key !== 'special').map(mode => {
+                {CUSTOMER_VEHICLE_MODES.filter(v => v.key !== 'special').map(mode => {
                   const autoIdx = getVehicleModeIndex(autoVehicleMode);
                   const modeIdx = getVehicleModeIndex(mode.key);
                   const isBelowAuto = autoVehicleMode && autoVehicleMode !== 'special' && modeIdx < autoIdx;

@@ -4,6 +4,7 @@ import { checkPromoEligibility } from '../../../lib/promo-guard';
 import { getSession, requireAuth } from '../../../lib/auth';
 import {
   VALID_VEHICLE_KEYS,
+  SMALL_VEHICLE_KEYS,
   getVehicleModeIndex,
   normalizeVehicleKey,
   calculateFare,
@@ -568,6 +569,14 @@ export async function POST(request) {
     if (body.pickup_lng != null) jobData.pickup_lng = parseFloat(body.pickup_lng);
     if (body.delivery_lat != null) jobData.delivery_lat = parseFloat(body.delivery_lat);
     if (body.delivery_lng != null) jobData.delivery_lng = parseFloat(body.delivery_lng);
+
+    // Small-parcel vehicles are no longer offered (strategy change 24 Oct 2026)
+    if (SMALL_VEHICLE_KEYS.includes(jobData.vehicle_required)) {
+      return NextResponse.json({
+        error: 'TCG Express now handles van, lorry and project cargo only. Please choose a van or larger vehicle, or request a quote.',
+        code: 'small_vehicle_discontinued',
+      }, { status: 400 });
+    }
 
     // Validate vehicle_required against valid keys
     if (jobData.vehicle_required !== 'any' && !VALID_VEHICLE_KEYS.includes(jobData.vehicle_required)) {
