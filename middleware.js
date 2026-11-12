@@ -9,6 +9,7 @@ const PUBLIC_PATHS = [
   '/offline',
   '/preview',
   '/services',
+  '/international-quote',
   '/terms',
   '/privacy',
 ];
@@ -27,6 +28,8 @@ const PUBLIC_API_PATHS = [
   '/api/wallet/paynow-qr',
   // Pre-launch preview signup — public, rate-limited inside the route
   '/api/preview-signup',
+  // International Express / Air freight quote request — public, rate-limited + honeypot inside the route
+  '/api/quote-request',
   // Bank-alert auto reconciliation — authenticated inside the route
   // by PAYNOW_ALERT_SECRET (Bearer), not by a user session.
   '/api/wallet/paynow-incoming',

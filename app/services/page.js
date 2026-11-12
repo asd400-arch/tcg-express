@@ -93,6 +93,25 @@ const SERVICES = [
     ctaLabel: 'Book Now',
   },
   {
+    key: 'international',
+    icon: '✈️',
+    title: 'International Express & Air Freight',
+    subtitle: 'Documents, parcels and cargo, worldwide',
+    description:
+      'Send documents and parcels by express courier, or cargo by air freight, to and from Singapore. Tell us what and where — our team emails you a quotation within one working day, with pickup from your office.',
+    features: [
+      'Express courier for documents and small parcels',
+      'Air freight for cartons and pallets',
+      'Pickup in Singapore and customs handled',
+      'Quotation within one working day',
+    ],
+    color: '#0ea5e9',
+    gradient: 'linear-gradient(135deg, #0ea5e9, #0369a1)',
+    tag: 'NEW',
+    cta: '/international-quote',
+    ctaLabel: 'Request a Quote',
+  },
+  {
     key: 'cross_border',
     icon: '🇲🇾',
     title: 'Cross-Border: Singapore → Malaysia',
