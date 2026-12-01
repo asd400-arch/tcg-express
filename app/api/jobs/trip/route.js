@@ -9,6 +9,7 @@ import { resolveDriverCode, driverShortName } from '../../../../lib/driver-pool'
 import { alertDriversAboutJob, isSchemaMissing } from '../../../../lib/dispatch';
 import { getAreaName } from '../../../../lib/job-helpers';
 import { alertNewJob } from '../../../../lib/admin-alerts';
+import { contractOps } from '../../../../lib/contract-ops';
 import { isCartonCard, cartonRules, cartonCounts, cartonDropPrice, cartonSummary } from '../../../../lib/carton-pricing';
 
 const MAX_DROPS = 60;
@@ -30,6 +31,8 @@ export async function GET(request) {
       // Carton-band cards (1 Dec 2026, Baby Kingdom): price per drop by box sizes
       pricing_model: isCartonCard(card) ? 'carton_bands' : 'per_drop',
       price_rules: isCartonCard(card) ? cartonRules(card) : null,
+      // Operating rules (1 Dec 2026): fixed pickup, customer reference per drop, stamped paper, assembly photo
+      ops: contractOps(card),
     },
   });
 }
@@ -52,7 +55,9 @@ export async function POST(request) {
     if (!card) return NextResponse.json({ error: 'Contract ordering is not set up for your account. Contact TCG Express.' }, { status: 403 });
 
     const body = await request.json().catch(() => ({}));
-    const p = body.pickup || {};
+    const ops = contractOps(card);
+    // Fixed pickup (always the customer's own warehouse/showroom): the card wins over what the form sent
+    const p = ops.fixed_pickup ? { ...ops.fixed_pickup } : (body.pickup || {});
     const drops = Array.isArray(body.drops) ? body.drops : [];
     if (!drops.length) return NextResponse.json({ error: 'Add at least one drop' }, { status: 400 });
     if (drops.length > MAX_DROPS) return NextResponse.json({ error: `Up to ${MAX_DROPS} drops per trip` }, { status: 400 });
@@ -70,6 +75,12 @@ export async function POST(request) {
       if (!s(d?.address)) return NextResponse.json({ error: `Drop ${n}: address is required`, drop: n }, { status: 400 });
       if (!unitOf(d)) return NextResponse.json({ error: `Drop ${n}: unit no. is required (or tick "No unit")`, drop: n, code: 'delivery_unit_required' }, { status: 400 });
       if (!s(d?.contact, 80) || !s(d?.phone, 30)) return NextResponse.json({ error: `Drop ${n}: contact name and phone are required`, drop: n }, { status: 400 });
+      if (ops.require_ref && !s(d?.ref, 60)) return NextResponse.json({ error: `Drop ${n}: ${ops.ref_label} is required`, drop: n, code: 'ref_required' }, { status: 400 });
+    }
+    if (ops.require_ref) {
+      const refs = drops.map((d) => s(d?.ref, 60).toUpperCase());
+      const dup = refs.find((r, i) => refs.indexOf(r) !== i);
+      if (dup) return NextResponse.json({ error: `${ops.ref_label} ${dup} appears twice in this trip`, code: 'ref_duplicate' }, { status: 400 });
     }
 
     // Carton-band cards: every drop needs its box counts (an older app screen without them gets a clear message)
@@ -109,7 +120,7 @@ export async function POST(request) {
         client_id: session.userId,
         status: 'open',
         item_category: 'general',
-        item_description: carton ? [boxes, s(d.item, 150)].filter(Boolean).join(' — ').slice(0, 200) : (s(d.item, 200) || defaultItem),
+        item_description: [s(d.ref, 60) ? `${ops.ref_label} ${s(d.ref, 60)}` : '', carton ? boxes : '', s(d.item, 150) || (carton ? '' : defaultItem)].filter(Boolean).join(' — ').slice(0, 200),
         pickup_address: pickupAddress,
         pickup_contact: s(p.contact, 80),
         pickup_phone: s(p.phone, 30),
@@ -118,7 +129,14 @@ export async function POST(request) {
         delivery_contact: s(d.contact, 80),
         delivery_phone: s(d.phone, 30),
         delivery_instructions: s(d.instructions, 500) || null,
-        special_requirements: JSON.stringify({ contract: true, rate_card: card.label, trip_drops: drops.length, drop: i + 1, ...(carton ? { cartons: cartonCounts(d) } : {}) }),
+        special_requirements: JSON.stringify({
+          contract: true, rate_card: card.label, trip_drops: drops.length, drop: i + 1,
+          ...(carton ? { cartons: cartonCounts(d) } : {}),
+          ...(s(d.ref, 60) ? { ref: s(d.ref, 60), ref_label: ops.ref_label } : {}),
+          ...(ops.stamped_doc ? { stamped_doc: true } : {}),
+          ...(ops.assembly_photo ? { assembly_photo: true, assembly_whatsapp: ops.assembly_whatsapp } : { assembly_photo: false }),
+        }),
+        customer_ref: s(d.ref, 60) || null,
         equipment_needed: [],
         urgency: 'standard',
         budget_min: price,
@@ -170,7 +188,7 @@ export async function POST(request) {
         trip_id: tripId,
         drops: sorted.length,
         total_sgd: total,
-        jobs: sorted.map((j) => ({ id: j.id, job_number: j.job_number, price: Number(j.budget_min), delivery_address: j.delivery_address })),
+        jobs: sorted.map((j) => ({ id: j.id, job_number: j.job_number, price: Number(j.budget_min), delivery_address: j.delivery_address, ref: j.customer_ref || null })),
         driver: target ? driverShortName(target.contact_name) : null,
       },
     });

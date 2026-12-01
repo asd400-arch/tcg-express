@@ -18,6 +18,7 @@ import CallButtons from '../../components/CallButtons';
 import { supabase } from '../../../lib/supabase';
 import useMobile from '../../components/useMobile';
 import { useUnreadMessages } from '../../components/UnreadMessagesContext';
+import { jobNeeds, proofExtras, assemblyWhatsappLink } from '../../../lib/contract-ops';
 import { isCrossBorder, crossBorderCity, crossBorderEventInfo, CROSS_BORDER_EVENTS } from '../../../lib/pricing-mode';
 
 // Which jobs share the driver's live location (same rule as the iOS app's lib/useLiveLocation.ts)
@@ -235,6 +236,21 @@ export default function DriverMyJobs() {
       setActiveTab('uploads');
       return;
     }
+    // Contract drops (1 Dec 2026): stamped paper invoice photo; finished-cot photo when assembly is included
+    if (status === 'delivered') {
+      const nd = jobNeeds(selected);
+      const px = proofExtras(selected);
+      if (nd.stampedDoc && !px.stamped_doc_url) {
+        toast.error(`Take a photo of the stamped invoice${nd.ref ? ` (${nd.refLabel} ${nd.ref})` : ''} first`);
+        setActiveTab('uploads');
+        return;
+      }
+      if (nd.cots > 0 && !px.assembly_photo_url) {
+        toast.error('Take a photo of the assembled cot first');
+        setActiveTab('uploads');
+        return;
+      }
+    }
     // Signature enforcement for delivery
     if (status === 'delivered' && !skipSignatureCheck && !selected.customer_signature_url) {
       setShowSignature(true);
@@ -336,6 +352,31 @@ export default function DriverMyJobs() {
       toast.error('Could not log the checkpoint');
     } finally {
       setCheckpointing(null);
+    }
+  };
+
+  // Contract proof photos (stamped invoice, assembled cot) go through the API, not a direct table write
+  const handleProofUpload = async (e, kind) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('path', `jobs/${selected.id}/${kind}_${Date.now()}.${ext}`);
+      const up = await fetch('/api/upload', { method: 'POST', body: formData }).then((r) => r.json());
+      if (!up.url) { toast.error('Upload failed'); return; }
+      const res = await fetch(`/api/jobs/${selected.id}/proof`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, url: up.url }) });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) { toast.error(r.error || 'Could not save the photo'); return; }
+      setSelected((prev) => ({ ...prev, proof_extras: r.data?.proof_extras || { ...proofExtras(prev), [kind === 'assembly' ? 'assembly_photo_url' : 'stamped_doc_url']: up.url } }));
+      toast.success(kind === 'assembly' ? 'Cot photo saved' : 'Stamped invoice saved');
+    } catch {
+      toast.error('Upload failed');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
     }
   };
 
@@ -709,6 +750,22 @@ export default function DriverMyJobs() {
             {/* Info Tab */}
             {activeTab === 'info' && (
               <>
+                {(() => {
+                  const nd = jobNeeds(selected);
+                  if (!nd.contract || (!nd.ref && !nd.stampedDoc && !nd.cots)) return null;
+                  const px = proofExtras(selected);
+                  const wa = px.assembly_photo_url ? assemblyWhatsappLink(selected, px.assembly_photo_url) : null;
+                  return (
+                    <div style={{ ...card, background: '#fffbeb', border: '1px solid #fde68a' }}>
+                      {nd.ref && <div style={{ fontSize: '16px', fontWeight: 800, color: '#92400e' }}>{nd.refLabel} {nd.ref}</div>}
+                      <ul style={{ margin: '6px 0 0 18px', fontSize: '13px', color: '#78350f', lineHeight: 1.6 }}>
+                        {nd.stampedDoc && <li>Get the paper invoice stamped or signed by the receiver, photograph it, and bring the paper back to the pickup. {px.stamped_doc_url ? '✓ photo saved' : ''}</li>}
+                        {nd.cots > 0 && <li>Assemble {nd.cots} cot{nd.cots > 1 ? 's' : ''}, then photograph the finished cot{nd.assemblyWhatsapp ? ' and send it to the customer\'s WhatsApp' : ''}. {px.assembly_photo_url ? '✓ photo saved' : ''}</li>}
+                      </ul>
+                      {wa && <a href={wa} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: '8px', padding: '8px 14px', borderRadius: '9px', background: '#16a34a', color: 'white', fontWeight: 700, fontSize: '13px', textDecoration: 'none' }}>Send cot photo on WhatsApp</a>}
+                    </div>
+                  );
+                })()}
                 <div style={{ display: 'grid', gridTemplateColumns: m ? '1fr' : '1fr 1fr', gap: '16px' }}>
                   <div style={card}>
                     <h3 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', marginBottom: '10px' }}>📍 Pickup</h3>
@@ -868,6 +925,32 @@ export default function DriverMyJobs() {
                     </div>
                   ))}
                 </div>
+                {(() => {
+                  const nd = jobNeeds(selected);
+                  const px = proofExtras(selected);
+                  const items = [
+                    ...(nd.stampedDoc ? [{ kind: 'stamped_doc', label: `Stamped invoice${nd.ref ? ` (${nd.ref})` : ''} *`, url: px.stamped_doc_url }] : []),
+                    ...(nd.cots > 0 ? [{ kind: 'assembly', label: 'Assembled cot *', url: px.assembly_photo_url }] : []),
+                  ];
+                  if (!items.length) return null;
+                  return (
+                    <div style={{ display: 'grid', gridTemplateColumns: m ? '1fr' : '1fr 1fr', gap: '16px', marginTop: '16px' }}>
+                      {items.map((it) => (
+                        <div key={it.kind} style={{ border: `2px dashed ${it.url ? '#a7f3d0' : '#fcd34d'}`, borderRadius: '12px', padding: '16px', textAlign: 'center' }}>
+                          <label style={{ fontSize: '13px', fontWeight: '600', color: '#374151', display: 'block', marginBottom: '10px' }}>{it.label}</label>
+                          {it.url && <img src={it.url} alt={it.label} style={{ width: '100%', maxHeight: '150px', objectFit: 'cover', borderRadius: '8px', marginBottom: '8px' }} />}
+                          <label style={{ cursor: 'pointer', display: 'block', fontSize: '12px', color: '#2563eb', fontWeight: 600 }}>
+                            {it.url ? 'Retake' : '📷 Tap to take photo'}
+                            <input type="file" accept="image/*" capture="environment" onChange={(e) => handleProofUpload(e, it.kind)} style={{ display: 'none' }} disabled={uploading} />
+                          </label>
+                          {it.kind === 'assembly' && it.url && assemblyWhatsappLink(selected, it.url) && (
+                            <a href={assemblyWhatsappLink(selected, it.url)} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: '8px', padding: '7px 12px', borderRadius: '8px', background: '#16a34a', color: 'white', fontWeight: 700, fontSize: '12px', textDecoration: 'none' }}>Send on WhatsApp</a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
                 {uploading && <div style={{ marginTop: '12px', color: '#3b82f6', fontSize: '13px', fontWeight: '600', textAlign: 'center' }}>Uploading...</div>}
 
                 {/* Customer Signature Preview */}

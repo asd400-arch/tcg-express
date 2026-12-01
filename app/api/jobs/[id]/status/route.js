@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { jobNeeds, proofExtras } from '../../../../../lib/contract-ops';
 import { supabaseAdmin } from '../../../../../lib/supabase-server';
 import { getSession } from '../../../../../lib/auth';
 import { notify } from '../../../../../lib/notify';
@@ -108,6 +109,23 @@ export async function POST(request, { params }) {
       }
     }
 
+    // Contract rules (1 Dec 2026, Baby Kingdom): photo of the stamped paper invoice, and a photo of the
+    // finished cot when the drop includes assembly. Sent with this call or uploaded earlier (proof route).
+    const needs = jobNeeds(job);
+    const extras = { ...proofExtras(job) };
+    const docUrl = cleanString(body.doc_photo_url, 2000);
+    const asmUrl = cleanString(body.assembly_photo_url, 2000);
+    if (docUrl) extras.stamped_doc_url = docUrl;
+    if (asmUrl) extras.assembly_photo_url = asmUrl;
+    if (status === 'delivered' && session.role === 'driver') {
+      if (needs.stampedDoc && !extras.stamped_doc_url) {
+        return NextResponse.json({ error: `Take a photo of the stamped/signed invoice${needs.ref ? ` (${needs.refLabel} ${needs.ref})` : ''} first`, code: 'stamped_doc_required' }, { status: 400 });
+      }
+      if (needs.cots > 0 && !extras.assembly_photo_url) {
+        return NextResponse.json({ error: 'Take a photo of the assembled cot first', code: 'assembly_photo_required' }, { status: 400 });
+      }
+    }
+
     // Geofence (11 Oct 2026): pickup / delivery must be confirmed near the job's pin.
     // Mode 'log' (default) only flags; 'block' refuses. Admin updates skip the check.
     let geo = null;
@@ -135,6 +153,7 @@ export async function POST(request, { params }) {
     }
 
     const updates = { status: normalizedStatus };
+    if (docUrl || asmUrl) updates.proof_extras = extras;
     // Save photo to the correct field based on transition
     if (photoUrl) {
       if (status === 'pickup_confirmed' || status === 'picked_up') {
