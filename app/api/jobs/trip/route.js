@@ -9,6 +9,7 @@ import { resolveDriverCode, driverShortName } from '../../../../lib/driver-pool'
 import { alertDriversAboutJob, isSchemaMissing } from '../../../../lib/dispatch';
 import { getAreaName } from '../../../../lib/job-helpers';
 import { alertNewJob } from '../../../../lib/admin-alerts';
+import { isCartonCard, cartonRules, cartonCounts, cartonDropPrice, cartonSummary } from '../../../../lib/carton-pricing';
 
 const MAX_DROPS = 60;
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -26,6 +27,9 @@ export async function GET(request) {
       driver_pool: card.driver_pool, billing: card.billing, payment_terms_days: card.payment_terms_days,
       // Company contracts (5 Oct 2026): shown so staff can share the code with colleagues
       company_name: card.company_name || null, join_code: card.join_code || null, period: billingPeriod(card),
+      // Carton-band cards (1 Dec 2026, Baby Kingdom): price per drop by box sizes
+      pricing_model: isCartonCard(card) ? 'carton_bands' : 'per_drop',
+      price_rules: isCartonCard(card) ? cartonRules(card) : null,
     },
   });
 }
@@ -68,6 +72,17 @@ export async function POST(request) {
       if (!s(d?.contact, 80) || !s(d?.phone, 30)) return NextResponse.json({ error: `Drop ${n}: contact name and phone are required`, drop: n }, { status: 400 });
     }
 
+    // Carton-band cards: every drop needs its box counts (an older app screen without them gets a clear message)
+    const carton = isCartonCard(card);
+    const rules = carton ? cartonRules(card) : null;
+    if (carton) {
+      for (let i = 0; i < drops.length; i++) {
+        if (!(cartonDropPrice(rules, drops[i]) > 0)) {
+          return NextResponse.json({ error: `Drop ${i + 1}: enter the number of small / medium / large cartons. (Contract orders with carton rates are placed on the web: app.techchainglobal.com/client/jobs/contract)`, drop: i + 1, code: 'cartons_required' }, { status: 400 });
+        }
+      }
+    }
+
     const pickupBy = body.pickup_by ? new Date(body.pickup_by) : null;
     if (!pickupBy || Number.isNaN(pickupBy.getTime())) return NextResponse.json({ error: 'Choose a pickup time' }, { status: 400 });
     if (pickupBy.getTime() < Date.now() + (MIN_PICKUP_LEAD_MIN - 1) * 60000) {
@@ -88,12 +103,13 @@ export async function POST(request) {
     const pickupAddress = composeAddress(p.address, p.blk, unitOf(p));
     const defaultItem = s(body.item_description, 200) || 'Parcel';
     const rows = drops.map((d, i) => {
-      const price = dropPrice(card, i + 1);
+      const price = carton ? cartonDropPrice(rules, d) : dropPrice(card, i + 1);
+      const boxes = carton ? cartonSummary(d) : '';
       return {
         client_id: session.userId,
         status: 'open',
         item_category: 'general',
-        item_description: s(d.item, 200) || defaultItem,
+        item_description: carton ? [boxes, s(d.item, 150)].filter(Boolean).join(' — ').slice(0, 200) : (s(d.item, 200) || defaultItem),
         pickup_address: pickupAddress,
         pickup_contact: s(p.contact, 80),
         pickup_phone: s(p.phone, 30),
@@ -102,7 +118,7 @@ export async function POST(request) {
         delivery_contact: s(d.contact, 80),
         delivery_phone: s(d.phone, 30),
         delivery_instructions: s(d.instructions, 500) || null,
-        special_requirements: JSON.stringify({ contract: true, rate_card: card.label, trip_drops: drops.length, drop: i + 1 }),
+        special_requirements: JSON.stringify({ contract: true, rate_card: card.label, trip_drops: drops.length, drop: i + 1, ...(carton ? { cartons: cartonCounts(d) } : {}) }),
         equipment_needed: [],
         urgency: 'standard',
         budget_min: price,
