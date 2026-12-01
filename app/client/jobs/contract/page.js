@@ -29,6 +29,7 @@ const HEADER_ALIASES = {
   cot: /assembl|cot set ?up|install/,
   instructions: /instruction|remark|note|comment/,
   item: /item|description|goods|product/,
+  restricted: /restricted|sentosa|jurong island|tuas/,
 };
 function rowsToDrops(rows, carton) {
   if (!rows.length) return [];
@@ -333,6 +334,7 @@ export default function ContractOrderPage() {
                             <input type="number" min="0" max="99" inputMode="numeric" style={inp(`d${i}_boxes`)} value={d[k]} onChange={(e) => { setDrop(i, k, e.target.value); clearErr(`d${i}_boxes`); }} placeholder="0" /></div>
                         ))}
                       </div>
+                      <label style={{ fontSize: '11px', color: '#64748b', display: 'flex', gap: '5px', marginTop: '6px' }}><input type="checkbox" checked={d.restricted === true || /\b(sentosa|jurong island|tuas)\b/i.test(d.address)} disabled={/\b(sentosa|jurong island|tuas)\b/i.test(d.address)} onChange={(e) => setDrop(i, 'restricted', e.target.checked)} />Sentosa / Jurong Island / Tuas (+S${card.price_rules?.restricted_area ?? 10})</label>
                       {err(`d${i}_boxes`)}
                     </div>
                   )}
